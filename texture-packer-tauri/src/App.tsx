@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -35,6 +35,7 @@ export default function App() {
   const [maxColumns, setMaxColumns] = useState(0);
   const [packing, setPacking] = useState(false);
   const [status, setStatus] = useState("Ready");
+  const [statusType, setStatusType] = useState<"idle" | "success" | "error" | "packing">("idle");
   const [dragging, setDragging] = useState(false);
   const outputPathRef = useRef(outputPath);
   outputPathRef.current = outputPath;
@@ -111,6 +112,7 @@ export default function App() {
       }
     } catch (e) {
       setStatus(`Error: ${e}`);
+      setStatusType("error");
     }
   };
 
@@ -129,6 +131,7 @@ export default function App() {
       }
     } catch (e) {
       setStatus(`Error: ${e}`);
+      setStatusType("error");
     }
   };
 
@@ -136,6 +139,7 @@ export default function App() {
     setSprites([]);
     setOutputPath("");
     setStatus("Ready");
+    setStatusType("idle");
   };
 
   const pickOutput = async () => {
@@ -148,16 +152,19 @@ export default function App() {
       if (file) setOutputPath(file);
     } catch (e) {
       setStatus(`Error: ${e}`);
+      setStatusType("error");
     }
   };
 
   const doPack = async () => {
     if (sprites.length === 0 || !outputPath) {
       setStatus("Please select input files and output path");
+      setStatusType("error");
       return;
     }
     setPacking(true);
     setStatus("Packing...");
+    setStatusType("packing");
     try {
       const resp: PackResponse = await invoke("pack_images", {
         req: {
@@ -174,10 +181,12 @@ export default function App() {
         },
       });
       setStatus(
-        `Done: ${resp.width}x${resp.height}, ${resp.sprite_count} sprites, coverage ${resp.coverage.toFixed(1)}%`
+        `Done: ${resp.width}×${resp.height} · ${resp.sprite_count} sprites · ${resp.coverage.toFixed(1)}% coverage`
       );
+      setStatusType("success");
     } catch (e) {
       setStatus(`Error: ${e}`);
+      setStatusType("error");
     } finally {
       setPacking(false);
     }
@@ -187,92 +196,122 @@ export default function App() {
     <div className="app">
       {dragging && (
         <div className="drag-overlay">
-          <div className="drag-overlay-text">Drop files or folders here</div>
+          <div className="drag-overlay-icon">↓</div>
+          <div className="drag-overlay-text">Drop files or folders</div>
+          <div className="drag-overlay-sub">Images will be added to the pack list</div>
         </div>
       )}
-      <div className="panel">
-        <div className="panel-title">Input</div>
-        <div className="row">
-          <button className="btn" onClick={addFiles}>Add Files</button>
-          <button className="btn" onClick={addFolder}>Add Folder</button>
-          <button className="btn" onClick={clearFiles}>Clear</button>
-          <span style={{ color: "var(--text-dim)", fontSize: 13 }}>{sprites.length} files</span>
+
+      <div className="header">
+        <div className="header-brand">
+          <div className="header-logo">TP</div>
+          <div>
+            <div className="header-title">Texture Packer</div>
+            <div className="header-subtitle">Sprite atlas generator</div>
+          </div>
         </div>
-        <div className="file-list">
-          {sprites.map((s, i) => (
-            <div key={i}>{s.name}</div>
-          ))}
-        </div>
-      </div>
-
-      <div className="panel">
-        <div className="panel-title">Options</div>
-        <div className="row">
-          <label>Format:</label>
-          <select value={imageFormat} onChange={(e) => setImageFormat(e.target.value)}>
-            <option value="png32">PNG 32-bit</option>
-            <option value="png24">PNG 24-bit</option>
-            <option value="png8">PNG 8-bit</option>
-            <option value="jpg">JPEG</option>
-          </select>
-
-          <label>Padding:</label>
-          <input type="number" value={padding} min={0} max={32} style={{ width: 60 }}
-            onChange={(e) => setPadding(+e.target.value)} />
-
-          <label>Max Size:</label>
-          <select value={maxSize} onChange={(e) => setMaxSize(+e.target.value)}>
-            <option value={1024}>1024</option>
-            <option value={2048}>2048</option>
-            <option value={4096}>4096</option>
-            <option value={8192}>8192</option>
-          </select>
-
-          <label>Strategy:</label>
-          <select value={strategy} onChange={(e) => setStrategy(e.target.value)}>
-            <option value="ssf">Best Short Side</option>
-            <option value="lsf">Best Long Side</option>
-            <option value="af">Best Area</option>
-            <option value="bl">Bottom Left</option>
-          </select>
-
-          <label>Max Columns:</label>
-          <input type="number" value={maxColumns} min={0} max={100} style={{ width: 60 }}
-            onChange={(e) => setMaxColumns(+e.target.value)}
-            placeholder="0=unlimited" />
-        </div>
-        <div className="row" style={{ marginTop: 8 }}>
-          <label className="checkbox">
-            <input type="checkbox" checked={trim} onChange={(e) => setTrim(e.target.checked)} />
-            Trim
-          </label>
-          <label className="checkbox">
-            <input type="checkbox" checked={powerOfTwo} onChange={(e) => setPowerOfTwo(e.target.checked)} />
-            Power of 2
-          </label>
-          <label className="checkbox">
-            <input type="checkbox" checked={saveMetadata} onChange={(e) => setSaveMetadata(e.target.checked)} />
-            Metadata
-          </label>
+        <div className="header-status">
+          <span className="dot" />
+          {sprites.length} sprites loaded
         </div>
       </div>
 
-      <div className="panel">
-        <div className="panel-title">Output</div>
-        <div className="row">
-          <input type="text" value={outputPath} style={{ flex: 1 }}
-            placeholder="Select output path..."
-            onChange={(e) => setOutputPath(e.target.value)} />
-          <button className="btn" onClick={pickOutput}>Browse</button>
-          <button className="btn btn-primary" onClick={doPack} disabled={packing}>
-            {packing ? "Packing..." : "Pack"}
-          </button>
+      <div className="main-content">
+        <div className="left-col">
+          <div className="panel" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            <div className="panel-title">Input</div>
+            <div className="row">
+              <button className="btn" onClick={addFiles}>Add Files</button>
+              <button className="btn" onClick={addFolder}>Add Folder</button>
+              <button className="btn btn-danger" onClick={clearFiles}>Clear</button>
+            </div>
+            <div className="file-list">
+              {sprites.map((s, i) => (
+                <div key={i}>{s.name}</div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="right-col">
+          <div className="panel">
+            <div className="panel-title">Options</div>
+            <div className="row-label">
+              <div>
+                <label>Format</label>
+                <select value={imageFormat} onChange={(e) => setImageFormat(e.target.value)}>
+                  <option value="png32">PNG 32-bit</option>
+                  <option value="png24">PNG 24-bit</option>
+                  <option value="png8">PNG 8-bit</option>
+                  <option value="jpg">JPEG</option>
+                </select>
+              </div>
+              <div>
+                <label>Strategy</label>
+                <select value={strategy} onChange={(e) => setStrategy(e.target.value)}>
+                  <option value="ssf">Best Short Side</option>
+                  <option value="lsf">Best Long Side</option>
+                  <option value="af">Best Area</option>
+                  <option value="bl">Bottom Left</option>
+                </select>
+              </div>
+              <div>
+                <label>Max Size</label>
+                <select value={maxSize} onChange={(e) => setMaxSize(+e.target.value)}>
+                  <option value={1024}>1024</option>
+                  <option value={2048}>2048</option>
+                  <option value={4096}>4096</option>
+                  <option value={8192}>8192</option>
+                </select>
+              </div>
+              <div>
+                <label>Padding</label>
+                <input type="number" value={padding} min={0} max={32}
+                  onChange={(e) => setPadding(+e.target.value)} />
+              </div>
+              <div>
+                <label>Max Columns</label>
+                <input type="number" value={maxColumns} min={0} max={100}
+                  onChange={(e) => setMaxColumns(+e.target.value)}
+                  placeholder="0 = unlimited" />
+              </div>
+            </div>
+            <div className="checkbox-group" style={{ marginTop: 12 }}>
+              <label className="checkbox">
+                <input type="checkbox" checked={trim} onChange={(e) => setTrim(e.target.checked)} />
+                Trim borders
+              </label>
+              <label className="checkbox">
+                <input type="checkbox" checked={powerOfTwo} onChange={(e) => setPowerOfTwo(e.target.checked)} />
+                Power of 2
+              </label>
+              <label className="checkbox">
+                <input type="checkbox" checked={saveMetadata} onChange={(e) => setSaveMetadata(e.target.checked)} />
+                Save metadata
+              </label>
+            </div>
+          </div>
+
+          <div className="panel">
+            <div className="panel-title">Output</div>
+            <div className="row">
+              <input type="text" value={outputPath}
+                placeholder="Select output path..."
+                onChange={(e) => setOutputPath(e.target.value)} />
+              <button className="btn" onClick={pickOutput}>Browse</button>
+              <button className="btn btn-primary" onClick={doPack} disabled={packing}>
+                {packing ? "Packing..." : "Pack Atlas"}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
       <div className="bottom">
-        <div className="panel">
-          <div className="status">{status}</div>
+        <div className="panel" style={{ padding: "8px 16px" }}>
+          <div className={`status-bar`}>
+            <div className={`status-text ${statusType}`}>{status}</div>
+          </div>
         </div>
       </div>
     </div>

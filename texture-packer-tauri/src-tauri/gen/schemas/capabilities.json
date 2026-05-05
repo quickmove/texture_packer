@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default capabilities for Texture Packer","local":true,"windows":["main"],"permissions":["core:default","core:webview:default","dialog:allow-open","dialog:allow-save","dialog:allow-ask","dialog:allow-message"]}}

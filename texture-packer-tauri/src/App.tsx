@@ -1,0 +1,280 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+
+const IMAGE_EXTS = ["png", "jpg", "jpeg", "bmp", "webp", "tga"];
+
+function isImageFile(path: string): boolean {
+  const ext = path.split(/[\\/]/).pop()?.split(".").pop()?.toLowerCase() || "";
+  return IMAGE_EXTS.includes(ext);
+}
+
+interface SpriteFile {
+  name: string;
+  path: string;
+}
+
+interface PackResponse {
+  width: number;
+  height: number;
+  sprite_count: number;
+  coverage: number;
+}
+
+export default function App() {
+  const [sprites, setSprites] = useState<SpriteFile[]>([]);
+  const [outputPath, setOutputPath] = useState("");
+  const [imageFormat, setImageFormat] = useState("png32");
+  const [maxSize, setMaxSize] = useState(4096);
+  const [padding, setPadding] = useState(0);
+  const [trim, setTrim] = useState(false);
+  const [powerOfTwo, setPowerOfTwo] = useState(false);
+  const [strategy, setStrategy] = useState("ssf");
+  const [saveMetadata, setSaveMetadata] = useState(false);
+  const [maxColumns, setMaxColumns] = useState(0);
+  const [packing, setPacking] = useState(false);
+  const [status, setStatus] = useState("Ready");
+  const [dragging, setDragging] = useState(false);
+  const outputPathRef = useRef(outputPath);
+  outputPathRef.current = outputPath;
+
+  useEffect(() => {
+    const unlistenPromise = getCurrentWebview().onDragDropEvent((event) => {
+      if (event.payload.type === "enter" || event.payload.type === "over") {
+        setDragging(true);
+      } else if (event.payload.type === "drop") {
+        setDragging(false);
+        handleDroppedPaths(event.payload.paths);
+      } else {
+        setDragging(false);
+      }
+    });
+    return () => { unlistenPromise.then((unlisten) => unlisten()); };
+  }, []);
+
+  const handleDroppedPaths = async (paths: string[]) => {
+    const files: string[] = [];
+    const dirs: string[] = [];
+    for (const p of paths) {
+      if (isImageFile(p)) {
+        files.push(p);
+      } else {
+        dirs.push(p);
+      }
+    }
+
+    const newSprites: SpriteFile[] = [];
+
+    for (const dir of dirs) {
+      try {
+        const resp = await invoke<{ name: string; path: string }[]>("list_images", { dirPath: dir });
+        if (resp) newSprites.push(...resp);
+      } catch {}
+    }
+
+    for (const f of files) {
+      if (!dirs.some((d) => f.startsWith(d + "/") || f.startsWith(d + "\\"))) {
+        newSprites.push({
+          name: f.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || "",
+          path: f,
+        });
+      }
+    }
+
+    if (newSprites.length > 0) {
+      setSprites((prev) => [...prev, ...newSprites]);
+      if (!outputPathRef.current) {
+        const dir = newSprites[0].path.replace(/[\\/][^\\/]+$/, "");
+        setOutputPath(`${dir}/atlas.png`);
+      }
+    }
+  };
+
+  const addFiles = async () => {
+    try {
+      const files = await open({
+        multiple: true,
+        filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "bmp", "webp", "tga"] }],
+      });
+      if (files) {
+        const paths = Array.isArray(files) ? files : [files];
+        const newSprites = paths.map((p) => ({
+          name: p.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || "",
+          path: p,
+        }));
+        setSprites((prev) => [...prev, ...newSprites]);
+        if (!outputPath && newSprites.length > 0) {
+          const dir = newSprites[0].path.replace(/[\\/][^\\/]+$/, "");
+          setOutputPath(`${dir}/atlas.png`);
+        }
+      }
+    } catch (e) {
+      setStatus(`Error: ${e}`);
+    }
+  };
+
+  const addFolder = async () => {
+    try {
+      const folder = await open({ directory: true });
+      if (folder) {
+        const folderPath = Array.isArray(folder) ? folder[0] : folder;
+        const resp = await invoke<{ name: string; path: string }[]>("list_images", { dirPath: folderPath });
+        if (resp && resp.length > 0) {
+          setSprites((prev) => [...prev, ...resp]);
+          if (!outputPath) {
+            setOutputPath(`${folderPath}/atlas.png`);
+          }
+        }
+      }
+    } catch (e) {
+      setStatus(`Error: ${e}`);
+    }
+  };
+
+  const clearFiles = () => {
+    setSprites([]);
+    setOutputPath("");
+    setStatus("Ready");
+  };
+
+  const pickOutput = async () => {
+    try {
+      const ext = imageFormat === "jpg" ? "jpg" : "png";
+      const file = await save({
+        defaultPath: outputPath || "atlas",
+        filters: [{ name: "Image", extensions: [ext] }],
+      });
+      if (file) setOutputPath(file);
+    } catch (e) {
+      setStatus(`Error: ${e}`);
+    }
+  };
+
+  const doPack = async () => {
+    if (sprites.length === 0 || !outputPath) {
+      setStatus("Please select input files and output path");
+      return;
+    }
+    setPacking(true);
+    setStatus("Packing...");
+    try {
+      const resp: PackResponse = await invoke("pack_images", {
+        req: {
+          sprites,
+          output_path: outputPath,
+          image_format: imageFormat,
+          max_size: maxSize,
+          padding,
+          trim,
+          power_of_two: powerOfTwo,
+          strategy,
+          save_metadata: saveMetadata,
+          max_columns: maxColumns,
+        },
+      });
+      setStatus(
+        `Done: ${resp.width}x${resp.height}, ${resp.sprite_count} sprites, coverage ${resp.coverage.toFixed(1)}%`
+      );
+    } catch (e) {
+      setStatus(`Error: ${e}`);
+    } finally {
+      setPacking(false);
+    }
+  };
+
+  return (
+    <div className="app">
+      {dragging && (
+        <div className="drag-overlay">
+          <div className="drag-overlay-text">Drop files or folders here</div>
+        </div>
+      )}
+      <div className="panel">
+        <div className="panel-title">Input</div>
+        <div className="row">
+          <button className="btn" onClick={addFiles}>Add Files</button>
+          <button className="btn" onClick={addFolder}>Add Folder</button>
+          <button className="btn" onClick={clearFiles}>Clear</button>
+          <span style={{ color: "var(--text-dim)", fontSize: 13 }}>{sprites.length} files</span>
+        </div>
+        <div className="file-list">
+          {sprites.map((s, i) => (
+            <div key={i}>{s.name}</div>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-title">Options</div>
+        <div className="row">
+          <label>Format:</label>
+          <select value={imageFormat} onChange={(e) => setImageFormat(e.target.value)}>
+            <option value="png32">PNG 32-bit</option>
+            <option value="png24">PNG 24-bit</option>
+            <option value="png8">PNG 8-bit</option>
+            <option value="jpg">JPEG</option>
+          </select>
+
+          <label>Padding:</label>
+          <input type="number" value={padding} min={0} max={32} style={{ width: 60 }}
+            onChange={(e) => setPadding(+e.target.value)} />
+
+          <label>Max Size:</label>
+          <select value={maxSize} onChange={(e) => setMaxSize(+e.target.value)}>
+            <option value={1024}>1024</option>
+            <option value={2048}>2048</option>
+            <option value={4096}>4096</option>
+            <option value={8192}>8192</option>
+          </select>
+
+          <label>Strategy:</label>
+          <select value={strategy} onChange={(e) => setStrategy(e.target.value)}>
+            <option value="ssf">Best Short Side</option>
+            <option value="lsf">Best Long Side</option>
+            <option value="af">Best Area</option>
+            <option value="bl">Bottom Left</option>
+          </select>
+
+          <label>Max Columns:</label>
+          <input type="number" value={maxColumns} min={0} max={100} style={{ width: 60 }}
+            onChange={(e) => setMaxColumns(+e.target.value)}
+            placeholder="0=unlimited" />
+        </div>
+        <div className="row" style={{ marginTop: 8 }}>
+          <label className="checkbox">
+            <input type="checkbox" checked={trim} onChange={(e) => setTrim(e.target.checked)} />
+            Trim
+          </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={powerOfTwo} onChange={(e) => setPowerOfTwo(e.target.checked)} />
+            Power of 2
+          </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={saveMetadata} onChange={(e) => setSaveMetadata(e.target.checked)} />
+            Metadata
+          </label>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-title">Output</div>
+        <div className="row">
+          <input type="text" value={outputPath} style={{ flex: 1 }}
+            placeholder="Select output path..."
+            onChange={(e) => setOutputPath(e.target.value)} />
+          <button className="btn" onClick={pickOutput}>Browse</button>
+          <button className="btn btn-primary" onClick={doPack} disabled={packing}>
+            {packing ? "Packing..." : "Pack"}
+          </button>
+        </div>
+      </div>
+
+      <div className="bottom">
+        <div className="panel">
+          <div className="status">{status}</div>
+        </div>
+      </div>
+    </div>
+  );
+}

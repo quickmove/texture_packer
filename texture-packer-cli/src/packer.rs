@@ -6,6 +6,7 @@ pub enum PackStrategy {
     BestLongSideFit,
     BestAreaFit,
     BottomLeft,
+    Shelf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +83,7 @@ impl MaxRectsBin {
             PackStrategy::BestLongSideFit => (long_side, area_fit),
             PackStrategy::BestAreaFit => (area_fit, short_side),
             PackStrategy::BottomLeft => (free.y + h, free.x),
+            PackStrategy::Shelf => unreachable!(),
         }
     }
 
@@ -215,6 +217,106 @@ pub struct PackOptions {
     pub max_columns: i32,
 }
 
+fn pack_shelf(items: &[PackInput], opts: &PackOptions, bin_w: i32, bin_h: i32) -> Option<(i32, i32, Vec<SpriteRect>)> {
+    let mut layout = Vec::new();
+    let mut x = 0i32;
+    let mut y = 0i32;
+    let mut row_height = 0i32;
+    let mut used_w = 0i32;
+    let mut used_h = 0i32;
+    let mut col_count = 0i32;
+
+    for item in items {
+        let pw = item.width + opts.padding;
+        let ph = item.height + opts.padding;
+
+        if opts.max_columns > 0 && col_count >= opts.max_columns {
+            x = 0;
+            y += row_height;
+            row_height = 0;
+            col_count = 0;
+        }
+
+        if x + pw > bin_w {
+            x = 0;
+            y += row_height;
+            row_height = 0;
+            col_count = 0;
+        }
+
+        if y + ph > bin_h {
+            return None;
+        }
+
+        layout.push(SpriteRect {
+            name: item.name.clone(),
+            file: item.file.clone(),
+            x,
+            y,
+            width: item.width,
+            height: item.height,
+            orig_width: item.orig_width,
+            orig_height: item.orig_height,
+            trim_x: item.trim_x,
+            trim_y: item.trim_y,
+            rotated: false,
+        });
+
+        x += pw;
+        row_height = row_height.max(ph);
+        used_w = used_w.max(x);
+        used_h = used_h.max(y + row_height);
+        col_count += 1;
+    }
+
+    Some((used_w, used_h, layout))
+}
+
+fn pack_shelf_strategy(items: &[PackInput], opts: &PackOptions) -> Option<PackResult> {
+    let total_area: i64 = items.iter().map(|i| (i.width as i64) * (i.height as i64)).sum();
+    let side = ((total_area as f64).sqrt() * 1.2).max(64.0) as i32;
+    let side = if opts.power_of_two {
+        next_power_of_two(side)
+    } else {
+        side
+    };
+    let side = side.min(opts.max_size);
+
+    let mut best: Option<PackResult> = None;
+    let mut best_area = i64::MAX;
+
+    for &attempt_h in &[side, side * 2, opts.max_size] {
+        for &attempt_w in &[side, side * 2, opts.max_size] {
+            let aw = attempt_w.min(opts.max_size);
+            let ah = attempt_h.min(opts.max_size);
+
+            if let Some((uw, uh, layout)) = pack_shelf(items, opts, aw, ah) {
+                let (final_w, final_h) = if opts.power_of_two {
+                    (next_power_of_two(uw).min(opts.max_size), next_power_of_two(uh).min(opts.max_size))
+                } else {
+                    (uw.min(opts.max_size), uh.min(opts.max_size))
+                };
+
+                let area = (final_w as i64) * (final_h as i64);
+                if area < best_area {
+                    best_area = area;
+                    best = Some(PackResult {
+                        width: final_w,
+                        height: final_h,
+                        sprites: layout,
+                    });
+                }
+
+                if aw >= uw && ah >= uh {
+                    return best;
+                }
+            }
+        }
+    }
+
+    best
+}
+
 pub fn pack(
     items: &[PackInput],
     opts: &PackOptions,
@@ -223,12 +325,11 @@ pub fn pack(
         return None;
     }
 
-    let mut sorted = items.to_vec();
-    sorted.sort_by(|a, b| {
-        b.width
-            .max(b.height)
-            .cmp(&a.width.max(a.height))
-    });
+    if opts.strategy == PackStrategy::Shelf {
+        return pack_shelf_strategy(items, opts);
+    }
+
+    let sorted = items.to_vec();
 
     let total_area: i64 = sorted.iter().map(|i| (i.width as i64) * (i.height as i64)).sum();
     let side = ((total_area as f64).sqrt() * 1.2).max(64.0) as i32;

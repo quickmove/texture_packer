@@ -52,7 +52,7 @@ struct Cli {
     power_of_two: bool,
 
     /// Packing strategy
-    #[arg(long, value_enum, default_value_t = Strategy::Ssf)]
+    #[arg(long, value_enum, default_value_t = Strategy::Shelf)]
     strategy: Strategy,
 }
 
@@ -75,6 +75,7 @@ enum Strategy {
     Lsf,
     Af,
     Bl,
+    Shelf,
 }
 
 fn collect_images(path: &Path) -> Vec<PathBuf> {
@@ -228,6 +229,7 @@ fn main() -> Result<(), String> {
         Strategy::Lsf => PackStrategy::BestLongSideFit,
         Strategy::Af => PackStrategy::BestAreaFit,
         Strategy::Bl => PackStrategy::BottomLeft,
+        Strategy::Shelf => PackStrategy::Shelf,
     };
 
     let opts = PackOptions {

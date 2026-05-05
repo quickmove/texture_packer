@@ -45,7 +45,7 @@ fn default_false() -> bool {
     false
 }
 fn default_strategy() -> String {
-    "ssf".to_string()
+    "shelf".to_string()
 }
 
 #[derive(Debug, Serialize)]
@@ -117,6 +117,7 @@ pub fn pack_images(req: PackRequest) -> Result<PackResponse, String> {
         "lsf" => packer::PackStrategy::BestLongSideFit,
         "af" => packer::PackStrategy::BestAreaFit,
         "bl" => packer::PackStrategy::BottomLeft,
+        "shelf" => packer::PackStrategy::Shelf,
         _ => packer::PackStrategy::BestShortSideFit,
     };
 

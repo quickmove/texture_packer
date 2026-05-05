@@ -30,7 +30,7 @@ export default function App() {
   const [padding, setPadding] = useState(0);
   const [trim, setTrim] = useState(false);
   const [powerOfTwo, setPowerOfTwo] = useState(false);
-  const [strategy, setStrategy] = useState("ssf");
+  const [strategy, setStrategy] = useState("shelf");
   const [saveMetadata, setSaveMetadata] = useState(false);
   const [maxColumns, setMaxColumns] = useState(0);
   const [packing, setPacking] = useState(false);
@@ -253,6 +253,7 @@ export default function App() {
                   <option value="lsf">Best Long Side</option>
                   <option value="af">Best Area</option>
                   <option value="bl">Bottom Left</option>
+                  <option value="shelf">Shelf</option>
                 </select>
               </div>
               <div>

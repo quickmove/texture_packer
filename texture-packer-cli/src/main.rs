@@ -185,7 +185,10 @@ fn main() -> Result<(), String> {
             ImageFormat::Jpg => "jpg",
             _ => "png",
         };
-        input_dirs[0].join(format!("{}.{}", input_dirs[0].file_name().unwrap().to_string_lossy(), ext))
+        match input_dirs[0].parent() {
+            Some(parent) => parent.join(format!("{}.{}", input_dirs[0].file_name().unwrap().to_string_lossy(), ext)),
+            None => input_dirs[0].join(format!("{}.{}", input_dirs[0].file_name().unwrap().to_string_lossy(), ext)),
+        }
     } else {
         let ext = match cli.image_format {
             ImageFormat::Jpg => "jpg",

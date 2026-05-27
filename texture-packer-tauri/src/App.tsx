@@ -86,8 +86,15 @@ export default function App() {
     if (newSprites.length > 0) {
       setSprites((prev) => [...prev, ...newSprites]);
       if (!outputPathRef.current) {
-        const dir = newSprites[0].path.replace(/[\\/][^\\/]+$/, "");
-        setOutputPath(`${dir}/atlas.png`);
+        if (dirs.length > 0) {
+          const folderPath = dirs[0];
+          const parent = folderPath.replace(/[\\/][^\\/]+$/, "");
+          const name = folderPath.replace(/^.*[\\/]/, "");
+          setOutputPath(`${parent}/${name}.png`);
+        } else {
+          const dir = newSprites[0].path.replace(/[\\/][^\\/]+$/, "");
+          setOutputPath(`${dir}/atlas.png`);
+        }
       }
     }
   };
@@ -125,7 +132,9 @@ export default function App() {
         if (resp && resp.length > 0) {
           setSprites((prev) => [...prev, ...resp]);
           if (!outputPath) {
-            setOutputPath(`${folderPath}/atlas.png`);
+            const parent = folderPath.replace(/[\\/][^\\/]+$/, "");
+            const name = folderPath.replace(/^.*[\\/]/, "");
+            setOutputPath(`${parent}/${name}.png`);
           }
         }
       }

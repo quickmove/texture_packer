@@ -7,6 +7,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::pack_images,
+            commands::preview_bounds,
             commands::list_images
         ])
         .run(tauri::generate_context!())

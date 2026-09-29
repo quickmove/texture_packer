@@ -68,19 +68,30 @@ npx tauri build
 |------|--------|------|
 | `-o, --output` | `<文件夹名>.png` | 输出路径 |
 | `--image-format` | png32 | 图片格式：`png32` `png24` `png8` `jpg` |
-| `--max-size` | 4096 | 图集最大尺寸（像素） |
 | `--padding` | 0 | 精灵间距（像素） |
-| `--max-columns` | 0 | 每行最大图块数，0 表示不限制 |
-| `--strategy` | ssf | 装箱策略：`ssf` `lsf` `af` `bl` |
+| `--max-columns` | 0 | 每行最大图块数，0 表示全部横向排成一行 |
+| `--strategy` | shelf | 装箱策略：`shelf` `ssf` `lsf` `af` `bl` |
 | `--trim` | 关闭 | 启用透明边距裁剪 |
 | `--power-of-two` | 关闭 | 强制 2 的幂次尺寸 |
 | `--metadata` | 关闭 | 输出 JSON 元数据 |
 | `--format` | json | 元数据格式：`json` |
 
+## 图集尺寸推导
+
+不再需要手动指定 `--max-size`，尺寸由图块实际像素和 `--max-columns` 自动推导：
+
+| 场景 | 宽 | 高 |
+|------|-----|-----|
+| `max-columns = 0` | 所有图块宽度之和 + n·padding | 最高图块 + padding |
+| `max-columns = N` | 最宽的 N 张宽度之和 + N·padding | `ceil(n/N) · (最高 + padding)` |
+
+任一维度超过 **16384 px** 会直接报错并给出调整建议（避免巨量内存分配）。桌面版界面只读显示推导结果。
+
 ## 装箱策略说明
 
 | 策略 | 说明 |
 |------|------|
+| **shelf** (默认) | 逐行排列，到达 `--max-columns` 或宽度上限即换行 |
 | **ssf** (Best Short Side Fit) | 选择短边剩余最小的位置，整体紧凑 |
 | **lsf** (Best Long Side Fit) | 选择长边剩余最小的位置，倾向方正 |
 | **af** (Best Area Fit) | 选择面积最匹配的位置，适合大小差异大的场景 |
@@ -91,6 +102,7 @@ npx tauri build
 ```
 Packing 12 images...
 Atlas: 256x192  (12 sprites)
+Bounds: 320x256
 Coverage: 72.3%
 Saved: atlas.png
 Done in 0.01s

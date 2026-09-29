@@ -31,15 +31,11 @@ struct Cli {
     #[arg(long, value_enum, default_value_t = MetaFormat::Json)]
     format: MetaFormat,
 
-    /// Maximum atlas size in pixels
-    #[arg(long, default_value_t = 4096)]
-    max_size: i32,
-
     /// Padding between sprites in pixels
     #[arg(long, default_value_t = 0)]
     padding: i32,
 
-    /// Max sprites per row (0 = unlimited)
+    /// Max sprites per row (0 = pack everything in a single row)
     #[arg(long, default_value_t = 0)]
     max_columns: i32,
 
@@ -235,8 +231,18 @@ fn main() -> Result<(), String> {
         Strategy::Shelf => PackStrategy::Shelf,
     };
 
+    let (max_width, max_height) =
+        match packer::derive_bounds(&pack_items, cli.max_columns, cli.padding) {
+            Ok(bounds) => bounds,
+            Err(e) => {
+                eprintln!("Error: {}", e);
+                std::process::exit(1);
+            }
+        };
+
     let opts = PackOptions {
-        max_size: cli.max_size,
+        max_width,
+        max_height,
         padding: cli.padding,
         power_of_two: cli.power_of_two,
         strategy,
@@ -272,6 +278,7 @@ fn main() -> Result<(), String> {
     let coverage = if atlas_area > 0 { (total_area as f64 / atlas_area as f64) * 100.0 } else { 0.0 };
 
     println!("Atlas: {}x{}  ({} sprites)", result.width, result.height, result.sprites.len());
+    println!("Bounds: {}x{}", max_width, max_height);
     println!("Coverage: {:.1}%", coverage);
     if cli.metadata {
         println!("Saved: {} + {}", out_path.display(), out_path.with_extension("json").display());

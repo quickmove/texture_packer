@@ -251,6 +251,17 @@ select {
   cursor: pointer;
 }
 
+.readonly-field {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-family: "SF Mono", "Fira Code", monospace;
+  min-height: 31px;
+}
+
 input[type="text"] {
   flex: 1;
   font-family: "SF Mono", "Fira Code", monospace;

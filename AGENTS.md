@@ -30,18 +30,23 @@ cargo build --release
 tpack <inputs>... [OPTIONS]
   -o, --output <PATH>              Output image path
       --image-format <FMT>         png32 | png24 | png8 | jpg
-      --max-size <N>               Max atlas dimension (default: 4096)
       --padding <N>                Pixels between sprites (default: 0)
-      --max-columns <N>            Max sprites per row, 0=unlimited
-      --strategy <S>               ssf | lsf | af | bl
-      --no-trim                    Disable transparent border trimming
+      --max-columns <N>            Max sprites per row, 0=single row
+      --strategy <S>               shelf | ssf | lsf | af | bl
+      --trim                       Enable transparent border trimming
       --power-of-two               Force 2^n dimensions
-      --no-metadata                Skip JSON output
+      --metadata                   Enable JSON output
+      --format <FMT>               json
 ```
 
 ## Features
 
 - Image formats: png32, png24, png8, jpg
-- Packing strategies: ssf, lsf, af, bl
-- Options: padding, max size, max columns, trim, power of 2, metadata
+- Packing strategies: shelf (default), ssf, lsf, af, bl
+- Options: padding, max columns, trim, power of 2, metadata
+- Atlas bounds derived from sprite sizes + max-columns; hard limit 16384 px per dimension
 - Output: atlas image + JSON metadata
+
+## Shared Code
+
+`texture-packer-cli/src/packer.rs` and `texture-packer-tauri/src-tauri/src/packer.rs` are byte-identical copies. Change one and copy it to the other.

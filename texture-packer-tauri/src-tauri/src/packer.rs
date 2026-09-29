@@ -210,11 +210,80 @@ pub struct PackInput {
 }
 
 pub struct PackOptions {
-    pub max_size: i32,
+    pub max_width: i32,
+    pub max_height: i32,
     pub padding: i32,
     pub power_of_two: bool,
     pub strategy: PackStrategy,
     pub max_columns: i32,
+}
+
+pub const MAX_DIMENSION_LIMIT: i32 = 16384;
+
+pub fn derive_bounds(
+    items: &[PackInput],
+    max_columns: i32,
+    padding: i32,
+) -> Result<(i32, i32), String> {
+    if items.is_empty() {
+        return Err("No sprites to pack".to_string());
+    }
+
+    let count = items.len();
+    let max_h = items.iter().map(|i| i.height).max().unwrap_or(0);
+
+    for item in items {
+        if item.width > MAX_DIMENSION_LIMIT || item.height > MAX_DIMENSION_LIMIT {
+            return Err(format!(
+                "Sprite \"{}\" is {}x{} px, exceeding the {} px limit.",
+                item.name, item.width, item.height, MAX_DIMENSION_LIMIT
+            ));
+        }
+    }
+
+    if max_columns < 0 {
+        return Err(format!(
+            "Invalid max-columns {}: must be 0 (single row) or a positive count.",
+            max_columns
+        ));
+    }
+
+    let (width, height) = if max_columns == 0 {
+        let row_width: i64 = items.iter().map(|i| i.width as i64 + padding as i64).sum();
+        (row_width, max_h as i64 + padding as i64)
+    } else {
+        let cols = (max_columns as usize).min(count);
+        let mut widths: Vec<i32> = items.iter().map(|i| i.width).collect();
+        widths.sort_unstable_by(|a, b| b.cmp(a));
+        let row_width: i64 = widths[..cols].iter().map(|w| *w as i64 + padding as i64).sum();
+        let rows = count.div_ceil(cols) as i64;
+        (row_width, rows * (max_h as i64 + padding as i64))
+    };
+
+    if width > MAX_DIMENSION_LIMIT as i64 {
+        if max_columns == 0 {
+            return Err(format!(
+                "Single-row layout needs {}px width for {} sprite(s), exceeding the {} px limit. \
+                 Set max-columns to allow wrapping into multiple rows.",
+                width, count, MAX_DIMENSION_LIMIT
+            ));
+        }
+        return Err(format!(
+            "{} columns needs {}px width, exceeding the {} px limit. Try a smaller max-columns.",
+            max_columns, width, MAX_DIMENSION_LIMIT
+        ));
+    }
+
+    if height > MAX_DIMENSION_LIMIT as i64 {
+        let rows = count.div_ceil(max_columns.max(1) as usize);
+        return Err(format!(
+            "Layout needs {} rows and {}px height, exceeding the {} px limit. \
+             Try a larger max-columns to reduce row count.",
+            rows, height, MAX_DIMENSION_LIMIT
+        ));
+    }
+
+    Ok((width as i32, height as i32))
 }
 
 fn pack_shelf(items: &[PackInput], opts: &PackOptions, bin_w: i32, bin_h: i32) -> Option<(i32, i32, Vec<SpriteRect>)> {
@@ -280,21 +349,25 @@ fn pack_shelf_strategy(items: &[PackInput], opts: &PackOptions) -> Option<PackRe
     } else {
         side
     };
-    let side = side.min(opts.max_size);
+    let side_w = side.min(opts.max_width);
+    let side_h = side.min(opts.max_height);
 
     let mut best: Option<PackResult> = None;
     let mut best_area = i64::MAX;
 
-    for &attempt_h in &[side, side * 2, opts.max_size] {
-        for &attempt_w in &[side, side * 2, opts.max_size] {
-            let aw = attempt_w.min(opts.max_size);
-            let ah = attempt_h.min(opts.max_size);
+    for &attempt_h in &[side_h, side_h * 2, opts.max_height] {
+        for &attempt_w in &[side_w, side_w * 2, opts.max_width] {
+            let aw = attempt_w.min(opts.max_width);
+            let ah = attempt_h.min(opts.max_height);
 
             if let Some((uw, uh, layout)) = pack_shelf(items, opts, aw, ah) {
                 let (final_w, final_h) = if opts.power_of_two {
-                    (next_power_of_two(uw).min(opts.max_size), next_power_of_two(uh).min(opts.max_size))
+                    (
+                        next_power_of_two(uw).min(opts.max_width),
+                        next_power_of_two(uh).min(opts.max_height),
+                    )
                 } else {
-                    (uw.min(opts.max_size), uh.min(opts.max_size))
+                    (uw.min(opts.max_width), uh.min(opts.max_height))
                 };
 
                 let area = (final_w as i64) * (final_h as i64);
@@ -338,27 +411,16 @@ pub fn pack(
     } else {
         side
     };
-    let side = side.min(opts.max_size);
-
-    let mut side = side;
-    if opts.max_columns > 0 && !sorted.is_empty() {
-        let max_w = sorted.iter().map(|i| i.width).max().unwrap_or(0);
-        let col_limit = opts.max_columns * (max_w + opts.padding);
-        side = side.min(col_limit);
-    }
+    let side_w = side.min(opts.max_width);
+    let side_h = side.min(opts.max_height);
 
     let mut best: Option<PackResult> = None;
     let mut best_area = i64::MAX;
 
-    for &attempt_h in &[side, side * 2, opts.max_size] {
-        for &attempt_w in &[side, side * 2, opts.max_size] {
-            let mut aw = attempt_w.min(opts.max_size);
-            let ah = attempt_h.min(opts.max_size);
-            if opts.max_columns > 0 && !sorted.is_empty() {
-                let max_w = sorted.iter().map(|i| i.width).max().unwrap_or(0);
-                let col_limit = opts.max_columns * (max_w + opts.padding);
-                aw = aw.min(col_limit);
-            }
+    for &attempt_h in &[side_h, side_h * 2, opts.max_height] {
+        for &attempt_w in &[side_w, side_w * 2, opts.max_width] {
+            let aw = attempt_w.min(opts.max_width);
+            let ah = attempt_h.min(opts.max_height);
 
             let mut bin = MaxRectsBin::new(aw, ah, opts.padding, opts.strategy);
             let mut layout = Vec::new();
@@ -390,9 +452,12 @@ pub fn pack(
             if all_placed {
                 if let Some((uw, uh)) = bin.used_bounds() {
                     let (final_w, final_h) = if opts.power_of_two {
-                        (next_power_of_two(uw).min(opts.max_size), next_power_of_two(uh).min(opts.max_size))
+                        (
+                            next_power_of_two(uw).min(opts.max_width),
+                            next_power_of_two(uh).min(opts.max_height),
+                        )
                     } else {
-                        (uw.min(opts.max_size), uh.min(opts.max_size))
+                        (uw.min(opts.max_width), uh.min(opts.max_height))
                     };
 
                     let area = (final_w as i64) * (final_h as i64);

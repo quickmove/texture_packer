@@ -20,13 +20,20 @@ interface PackResponse {
   height: number;
   sprite_count: number;
   coverage: number;
+  max_width: number;
+  max_height: number;
+}
+
+interface BoundsResponse {
+  max_width: number;
+  max_height: number;
 }
 
 export default function App() {
   const [sprites, setSprites] = useState<SpriteFile[]>([]);
   const [outputPath, setOutputPath] = useState("");
   const [imageFormat, setImageFormat] = useState("png32");
-  const [maxSize, setMaxSize] = useState(4096);
+  const [bounds, setBounds] = useState<BoundsResponse | null>(null);
   const [padding, setPadding] = useState(0);
   const [trim, setTrim] = useState(false);
   const [powerOfTwo, setPowerOfTwo] = useState(false);
@@ -53,6 +60,31 @@ export default function App() {
     });
     return () => { unlistenPromise.then((unlisten) => unlisten()); };
   }, []);
+
+  useEffect(() => {
+    if (sprites.length === 0) {
+      setBounds(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const resp: BoundsResponse = await invoke("preview_bounds", {
+          sprites,
+          maxColumns,
+          padding,
+          trim,
+        });
+        if (!cancelled) setBounds(resp);
+      } catch {
+        if (!cancelled) setBounds(null);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [sprites, maxColumns, padding, trim]);
 
   const handleDroppedPaths = async (paths: string[]) => {
     const files: string[] = [];
@@ -180,7 +212,6 @@ export default function App() {
           sprites,
           output_path: outputPath,
           image_format: imageFormat,
-          max_size: maxSize,
           padding,
           trim,
           power_of_two: powerOfTwo,
@@ -189,6 +220,7 @@ export default function App() {
           max_columns: maxColumns,
         },
       });
+      setBounds({ max_width: resp.max_width, max_height: resp.max_height });
       setStatus(
         `Done: ${resp.width}×${resp.height} · ${resp.sprite_count} sprites · ${resp.coverage.toFixed(1)}% coverage`
       );
@@ -267,12 +299,9 @@ export default function App() {
               </div>
               <div>
                 <label>Max Size</label>
-                <select value={maxSize} onChange={(e) => setMaxSize(+e.target.value)}>
-                  <option value={1024}>1024</option>
-                  <option value={2048}>2048</option>
-                  <option value={4096}>4096</option>
-                  <option value={8192}>8192</option>
-                </select>
+                <div className="readonly-field">
+                  {bounds ? `${bounds.max_width} × ${bounds.max_height}` : "—"}
+                </div>
               </div>
               <div>
                 <label>Padding</label>
@@ -283,7 +312,7 @@ export default function App() {
                 <label>Max Columns</label>
                 <input type="number" value={maxColumns} min={0} max={100}
                   onChange={(e) => setMaxColumns(+e.target.value)}
-                  placeholder="0 = unlimited" />
+                  placeholder="0 = single row" />
               </div>
             </div>
             <div className="checkbox-group" style={{ marginTop: 12 }}>

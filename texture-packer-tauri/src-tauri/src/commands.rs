@@ -16,8 +16,6 @@ pub struct PackRequest {
     pub output_path: String,
     #[serde(default = "default_image_format")]
     pub image_format: String,
-    #[serde(default = "default_max_size")]
-    pub max_size: i32,
     #[serde(default = "default_padding")]
     pub padding: i32,
     #[serde(default = "default_false")]
@@ -35,9 +33,6 @@ pub struct PackRequest {
 fn default_image_format() -> String {
     "png32".to_string()
 }
-fn default_max_size() -> i32 {
-    4096
-}
 fn default_padding() -> i32 {
     0
 }
@@ -54,6 +49,14 @@ pub struct PackResponse {
     pub height: i32,
     pub sprite_count: usize,
     pub coverage: f64,
+    pub max_width: i32,
+    pub max_height: i32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BoundsResponse {
+    pub max_width: i32,
+    pub max_height: i32,
 }
 
 fn trim_image(img: &RgbaImage) -> (RgbaImage, i32, i32) {
@@ -80,11 +83,10 @@ fn trim_image(img: &RgbaImage) -> (RgbaImage, i32, i32) {
     (cropped, min_x as i32, min_y as i32)
 }
 
-#[tauri::command]
-pub fn pack_images(req: PackRequest) -> Result<PackResponse, String> {
+fn build_pack_inputs(sprites: &[SpriteInput], trim: bool) -> Result<Vec<packer::PackInput>, String> {
     let mut pack_items: Vec<packer::PackInput> = Vec::new();
 
-    for sprite in &req.sprites {
+    for sprite in sprites {
         let img = image::open(&sprite.path)
             .map_err(|e| format!("Failed to load {}: {}", sprite.path, e))?
             .to_rgba8();
@@ -92,20 +94,17 @@ pub fn pack_images(req: PackRequest) -> Result<PackResponse, String> {
         let orig_w = img.width() as i32;
         let orig_h = img.height() as i32;
 
-        let (trimmed, trim_x, trim_y) = if req.trim {
+        let (trimmed, trim_x, trim_y) = if trim {
             trim_image(&img)
         } else {
             (img, 0, 0)
         };
 
-        let w = trimmed.width() as i32;
-        let h = trimmed.height() as i32;
-
         pack_items.push(packer::PackInput {
             name: sprite.name.clone(),
             file: sprite.path.clone(),
-            width: w,
-            height: h,
+            width: trimmed.width() as i32,
+            height: trimmed.height() as i32,
             orig_width: orig_w,
             orig_height: orig_h,
             trim_x,
@@ -113,16 +112,43 @@ pub fn pack_images(req: PackRequest) -> Result<PackResponse, String> {
         });
     }
 
+    Ok(pack_items)
+}
+
+#[tauri::command]
+pub fn preview_bounds(
+    sprites: Vec<SpriteInput>,
+    max_columns: i32,
+    padding: i32,
+    trim: bool,
+) -> Result<BoundsResponse, String> {
+    let items = build_pack_inputs(&sprites, trim)?;
+    let (max_width, max_height) = packer::derive_bounds(&items, max_columns, padding)?;
+    Ok(BoundsResponse {
+        max_width,
+        max_height,
+    })
+}
+
+#[tauri::command]
+pub fn pack_images(req: PackRequest) -> Result<PackResponse, String> {
+    let pack_items = build_pack_inputs(&req.sprites, req.trim)?;
+
     let strategy = match req.strategy.as_str() {
+        "ssf" => packer::PackStrategy::BestShortSideFit,
         "lsf" => packer::PackStrategy::BestLongSideFit,
         "af" => packer::PackStrategy::BestAreaFit,
         "bl" => packer::PackStrategy::BottomLeft,
         "shelf" => packer::PackStrategy::Shelf,
-        _ => packer::PackStrategy::BestShortSideFit,
+        _ => packer::PackStrategy::Shelf,
     };
 
+    let (max_width, max_height) =
+        packer::derive_bounds(&pack_items, req.max_columns, req.padding)?;
+
     let opts = packer::PackOptions {
-        max_size: req.max_size,
+        max_width,
+        max_height,
         padding: req.padding,
         power_of_two: req.power_of_two,
         strategy,
@@ -193,6 +219,8 @@ pub fn pack_images(req: PackRequest) -> Result<PackResponse, String> {
         height: result.height,
         sprite_count: result.sprites.len(),
         coverage,
+        max_width,
+        max_height,
     })
 }
 
